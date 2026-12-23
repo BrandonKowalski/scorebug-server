@@ -1,0 +1,5 @@
+data
+testdata
+*.md
+.git
+scorebug-server

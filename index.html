@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scorebug</title>
+<style>
+:root { color-scheme: dark; }
+body { margin: 0; font: 16px/1.4 system-ui, sans-serif; background: #08112a; color: #fff; }
+main { max-width: 480px; margin: 0 auto; padding: 24px 16px; }
+h1 { margin: 0 0 4px; font-size: 22px; }
+#state { color: #a9b2c8; }
+section { margin-top: 20px; padding: 16px; background: #1a2340; border-radius: 10px; }
+label { display: flex; justify-content: space-between; font-weight: 600; }
+input { width: 100%; margin: 16px 0 12px; accent-color: #ffd400; }
+.steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+button { padding: 12px 0; font: inherit; color: #fff; background: #2b355a; border: 0; border-radius: 8px; }
+p { margin: 12px 0 0; color: #a9b2c8; font-size: 14px; }
+.game { display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid #2b355a; }
+.game:first-child { border-top: 0; }
+.game span:last-child { color: #a9b2c8; }
+</style>
+</head>
+<body>
+<main>
+<h1>Scorebug</h1>
+<div id="state">Connecting</div>
+<section>
+<label for="delay">TV delay <output id="shown">0 seconds</output></label>
+<input id="delay" type="range" min="0" max="120" value="0">
+<div class="steps">
+<button data-by="-5">-5</button><button data-by="-1">-1</button><button data-by="1">+1</button><button data-by="5">+5</button>
+</div>
+<p>Raise this if the scorebug shows plays before your TV does.</p>
+</section>
+<section id="games"></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id)
+let busy = 0
+const label = () => { $('shown').textContent = `${$('delay').value} seconds` }
+async function save() {
+  label()
+  const turn = ++busy
+  try {
+    const reply = await fetch('/delay', { method: 'PUT', body: JSON.stringify({ delaySeconds: Number($('delay').value) }) })
+    if (!reply.ok) $('state').textContent = await reply.text()
+  } finally {
+    if (turn === busy) busy = 0
+  }
+}
+$('delay').oninput = () => { busy = busy || 1; label() }
+$('delay').onchange = save
+document.querySelectorAll('button').forEach((button) => {
+  button.onclick = () => { $('delay').value = Number($('delay').value) + Number(button.dataset.by); save() }
+})
+function row(event) {
+  const line = document.createElement('div')
+  line.className = 'game'
+  const sides = [...event.competitions[0].competitors].sort((a, b) => a.homeAway.localeCompare(b.homeAway))
+  const started = event.status.type.state !== 'pre'
+  const teams = document.createElement('span')
+  teams.textContent = sides.map((side) => side.team.abbreviation + (started ? ` ${side.score}` : '')).join('  ')
+  const when = document.createElement('span')
+  when.textContent = started ? event.status.type.shortDetail : new Date(event.date).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+  line.append(teams, when)
+  return line
+}
+async function refresh() {
+  try {
+    const status = await (await fetch('/status')).json()
+    const source = { push: 'ESPN push', polling: 'ESPN polling' }[status.source] ?? 'nothing yet'
+    const screens = status.screens === 1 ? '1 screen' : `${status.screens} screens`
+    $('state').textContent = status.healthy ? `${source}, ${screens}, ${status.live} live` : 'No fresh scores from ESPN'
+    if (!busy) { $('delay').value = status.delaySeconds; label() }
+    if (status.healthy) {
+      const board = await (await fetch('/scoreboard')).json()
+      $('games').replaceChildren(...board.events.map(row))
+    }
+  } catch {
+    $('state').textContent = 'Server is not answering'
+  }
+}
+refresh()
+setInterval(refresh, 3000)
+</script>
+</body>
+</html>

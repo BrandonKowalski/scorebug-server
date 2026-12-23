@@ -1,0 +1,13 @@
+services:
+  scorebug:
+    build: .
+    image: scorebug-server
+    container_name: scorebug
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    volumes:
+      - scorebug-data:/data
+
+volumes:
+  scorebug-data:
